@@ -1,0 +1,1127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#090d16" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>FireGuard v2.0 — Standalone AI Fire Detector</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #090d16;
+      color: #f1f5f9;
+      overscroll-behavior: none;
+    }
+    .font-mono-tech {
+      font-family: 'JetBrains Mono', ui-monospace, monospace;
+    }
+    @keyframes pulseBorder {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.75); }
+      50% { box-shadow: 0 0 0 10px rgba(239, 68, 68, 0); }
+    }
+    .alarm-pulse {
+      animation: pulseBorder 1s infinite;
+    }
+    .glass-hud {
+      background: rgba(9, 13, 22, 0.76);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col bg-[#090d16] text-slate-100 selection:bg-orange-500/30">
+
+  <!-- Top App Header -->
+  <header class="w-full border-b border-slate-800/80 bg-[#0d1320]/90 backdrop-blur sticky top-0 z-30">
+    <div class="max-w-5xl mx-auto px-3 sm:px-5 h-14 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-orange-500 to-red-600 flex items-center justify-center shadow-lg shadow-orange-600/25 shrink-0">
+          <i data-lucide="flame" class="w-4 h-4 text-white"></i>
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5">
+            <h1 class="font-bold text-sm sm:text-base tracking-tight truncate">FireGuard</h1>
+            <span class="text-[10px] font-mono-tech uppercase px-1.5 py-0.5 rounded bg-orange-500/15 text-orange-400 border border-orange-500/30">v2.0 AI</span>
+          </div>
+          <p class="text-[11px] text-slate-400 hidden sm:block">Standalone Two-Stage Vision + Telegram Alert System</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5 sm:gap-2">
+        <button id="btn-setup-guide" type="button" class="px-2.5 py-1.5 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-slate-200 text-xs font-medium flex items-center gap-1.5 border border-slate-700/80 transition">
+          <i data-lucide="smartphone" class="w-3.5 h-3.5 text-sky-400"></i>
+          <span class="hidden sm:inline">Phone Install</span>
+        </button>
+        <button id="btn-settings" type="button" class="px-2.5 py-1.5 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-slate-200 text-xs font-medium flex items-center gap-1.5 border border-slate-700/80 transition relative">
+          <i data-lucide="settings" class="w-3.5 h-3.5 text-orange-400"></i>
+          <span>API Keys</span>
+          <span id="keys-dot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 w-full max-w-5xl mx-auto px-3 sm:px-5 py-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
+
+    <!-- Left / Main Column: Camera HUD & Controls -->
+    <section class="lg:col-span-8 flex flex-col gap-3">
+      <!-- Viewport Container -->
+      <div id="viewport-card" class="relative w-full aspect-[4/3] sm:aspect-video rounded-2xl overflow-hidden bg-slate-950 border border-slate-800 shadow-2xl">
+        <!-- Live Video -->
+        <video id="camera-video" class="w-full h-full object-cover hidden" playsinline muted autoplay></video>
+        <!-- Overlay Canvas (HUD + Reticle + Demo Flame) -->
+        <canvas id="hud-canvas" class="absolute inset-0 w-full h-full pointer-events-none"></canvas>
+        <!-- Hidden Processing Canvas -->
+        <canvas id="proc-canvas" width="160" height="120" class="hidden"></canvas>
+
+        <!-- Standby Screen -->
+        <div id="standby-overlay" class="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-gradient-to-b from-slate-900/95 via-slate-950 to-slate-950">
+          <div class="w-16 h-16 rounded-2xl bg-orange-500/10 border border-orange-500/30 flex items-center justify-center mb-4">
+            <i data-lucide="shield-alert" class="w-8 h-8 text-orange-400"></i>
+          </div>
+          <h2 class="text-lg sm:text-xl font-bold text-white mb-1.5">Camera Standby</h2>
+          <p class="text-xs sm:text-sm text-slate-400 max-w-md mb-5">
+            Tap <strong class="text-slate-200">Start Guard</strong> to activate your phone's camera, or tap <strong class="text-slate-200">Demo Mode</strong> to preview the HUD and alarm without a camera.
+          </p>
+          <div class="flex flex-wrap items-center justify-center gap-2.5">
+            <button id="btn-start-center" type="button" class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-orange-500 to-red-600 hover:from-orange-400 hover:to-red-500 text-white font-semibold text-sm flex items-center gap-2 shadow-lg shadow-orange-600/25 transition">
+              <i data-lucide="video" class="w-4 h-4"></i>
+              Start Guard
+            </button>
+            <button id="btn-demo-center" type="button" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium text-sm flex items-center gap-2 border border-slate-700 transition">
+              <i data-lucide="sparkles" class="w-4 h-4 text-amber-400"></i>
+              Demo Mode
+            </button>
+          </div>
+        </div>
+
+        <!-- Top Security HUD Bar -->
+        <div class="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2 pointer-events-none">
+          <div id="status-pill" class="glass-hud px-3 py-1.5 rounded-full border border-slate-700/80 flex items-center gap-2">
+            <span id="status-dot" class="w-2.5 h-2.5 rounded-full bg-slate-400"></span>
+            <span id="status-text" class="text-xs font-mono-tech font-bold tracking-wide text-slate-200">STANDBY</span>
+          </div>
+
+          <div class="glass-hud px-2.5 py-1.5 rounded-full border border-slate-700/80 flex items-center gap-2.5 text-[11px] font-mono-tech text-slate-300">
+            <span id="hud-fps">0 FPS</span>
+            <span class="text-slate-600">|</span>
+            <span id="hud-ai-speed">AI --</span>
+            <span class="text-slate-600 hidden sm:inline">|</span>
+            <span id="hud-clock" class="hidden sm:inline">--:--:--</span>
+          </div>
+        </div>
+
+        <!-- Bottom AI Verdict Banner -->
+        <div id="verdict-banner" class="hidden absolute bottom-3 left-3 right-3 glass-hud px-3.5 py-2.5 rounded-xl border transition-all">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <span id="verdict-badge" class="text-[10px] font-mono-tech font-bold uppercase px-2 py-0.5 rounded shrink-0">AI</span>
+              <p id="verdict-text" class="text-xs sm:text-sm font-medium truncate text-white"></p>
+            </div>
+            <span id="verdict-time" class="text-[10px] font-mono-tech text-slate-400 shrink-0"></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Primary Control Bar -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <button id="btn-toggle-guard" type="button" class="px-3 py-2.5 rounded-xl bg-orange-600 hover:bg-orange-500 text-white font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 transition shadow-md shadow-orange-600/20">
+          <i data-lucide="power" class="w-4 h-4"></i>
+          <span id="label-toggle-guard">Start Guard</span>
+        </button>
+
+        <button id="btn-flip-cam" type="button" class="px-3 py-2.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 font-medium text-xs sm:text-sm flex items-center justify-center gap-2 border border-slate-700/80 transition">
+          <i data-lucide="refresh-cw" class="w-4 h-4 text-sky-400"></i>
+          <span id="label-cam-mode">Rear Cam</span>
+        </button>
+
+        <button id="btn-toggle-audio" type="button" class="px-3 py-2.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 font-medium text-xs sm:text-sm flex items-center justify-center gap-2 border border-slate-700/80 transition">
+          <i data-lucide="volume-2" class="w-4 h-4 text-emerald-400"></i>
+          <span id="label-audio">Voice ON</span>
+        </button>
+
+        <button id="btn-test-alarm" type="button" class="px-3 py-2.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 font-medium text-xs sm:text-sm flex items-center justify-center gap-2 border border-slate-700/80 transition">
+          <i data-lucide="bell-ring" class="w-4 h-4 text-red-400"></i>
+          <span>Test Alarm</span>
+        </button>
+      </div>
+
+      <!-- Smart Tuning & Lamp Memory Card -->
+      <div class="rounded-2xl bg-[#0f1626] border border-slate-800/90 p-3.5 sm:p-4 flex flex-col gap-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <i data-lucide="sliders-horizontal" class="w-4 h-4 text-orange-400"></i>
+            <span class="text-xs sm:text-sm font-semibold text-slate-200">Stage-1 Suspicion Filter & Lamp Memory</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <span id="ignored-count" class="text-[11px] font-mono-tech px-2 py-0.5 rounded bg-slate-800 text-sky-300 border border-slate-700">0 lamps ignored</span>
+            <button id="btn-clear-ignored" type="button" class="text-[11px] font-medium text-slate-400 hover:text-white underline underline-offset-2 transition">Reset</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <div class="flex items-center justify-between text-xs mb-1">
+              <span class="text-slate-400">Flame Sensitivity</span>
+              <span id="sens-label" class="font-mono-tech text-orange-400 font-semibold">Balanced</span>
+            </div>
+            <input id="input-sensitivity" type="range" min="1" max="3" step="1" value="2" class="w-full accent-orange-500 cursor-pointer" />
+            <div class="flex justify-between text-[10px] text-slate-500 mt-0.5">
+              <span>Strict (fewer checks)</span>
+              <span>Balanced</span>
+              <span>High (candles)</span>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between gap-3 rounded-xl bg-slate-900/80 border border-slate-800 px-3 py-2">
+            <div>
+              <div class="text-xs font-medium text-slate-200">Static Lamp Ignore</div>
+              <div class="text-[11px] text-slate-400">Remember lamps AI said NO to</div>
+            </div>
+            <button id="btn-toggle-ignore" type="button" aria-pressed="true" class="w-11 h-6 rounded-full bg-orange-500 relative transition shrink-0">
+              <span id="knob-ignore" class="block w-4 h-4 rounded-full bg-white shadow transform translate-x-6 transition"></span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Column: Live Stats & Event Log -->
+    <aside class="lg:col-span-4 flex flex-col gap-3">
+      <!-- Quick Status Metrics -->
+      <div class="grid grid-cols-3 gap-2">
+        <div class="rounded-xl bg-[#0f1626] border border-slate-800/90 p-3 text-center">
+          <div id="stat-confirmed" class="text-lg font-mono-tech font-bold text-red-400">0</div>
+          <div class="text-[10px] uppercase tracking-wider text-slate-400 mt-0.5">Confirmed</div>
+        </div>
+        <div class="rounded-xl bg-[#0f1626] border border-slate-800/90 p-3 text-center">
+          <div id="stat-blocked" class="text-lg font-mono-tech font-bold text-sky-400">0</div>
+          <div class="text-[10px] uppercase tracking-wider text-slate-400 mt-0.5">Blocked</div>
+        </div>
+        <div class="rounded-xl bg-[#0f1626] border border-slate-800/90 p-3 text-center">
+          <div id="stat-telegram" class="text-lg font-mono-tech font-bold text-emerald-400">0</div>
+          <div class="text-[10px] uppercase tracking-wider text-slate-400 mt-0.5">Sent</div>
+        </div>
+      </div>
+
+      <!-- Alert & AI Log -->
+      <div class="flex-1 rounded-2xl bg-[#0f1626] border border-slate-800/90 flex flex-col overflow-hidden min-h-[260px] lg:min-h-0">
+        <div class="px-3.5 py-2.5 border-b border-slate-800/90 flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <i data-lucide="activity" class="w-4 h-4 text-orange-400"></i>
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-300">Live AI Event Log</h2>
+          </div>
+          <button id="btn-clear-log" type="button" class="text-[11px] text-slate-400 hover:text-white transition">Clear</button>
+        </div>
+
+        <div id="event-log" class="flex-1 overflow-y-auto p-3 flex flex-col gap-2 max-h-[380px]">
+          <div class="text-xs text-slate-500 text-center py-8">
+            No events yet. Start Guard or tap Demo Mode to test AI verification.
+          </div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-xs sm:text-sm font-medium text-white shadow-2xl opacity-0 pointer-events-none transition-all duration-200"></div>
+
+  <!-- Settings Modal (Private API Keys stored in phone localStorage) -->
+  <div id="modal-settings" class="fixed inset-0 z-40 hidden items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+    <div class="w-full max-w-md rounded-2xl bg-[#0f1626] border border-slate-700 shadow-2xl overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <i data-lucide="key-round" class="w-4 h-4 text-orange-400"></i>
+          <h3 class="font-bold text-sm text-white">Private API Keys & Telegram</h3>
+        </div>
+        <button id="btn-close-settings" type="button" class="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <form id="form-settings" class="p-5 flex flex-col gap-3.5">
+        <p class="text-[11px] text-slate-400 bg-slate-900/90 border border-slate-800 rounded-lg p-2.5">
+          Saved <strong class="text-slate-200">only on this device</strong> (never uploaded to GitHub). Leave Telegram blank if you only want on-screen + voice alerts.
+        </p>
+
+        <div>
+          <label for="cfg-gemini" class="block text-xs font-medium text-slate-300 mb-1">Gemini API Key (Google AI Studio)</label>
+          <input id="cfg-gemini" type="password" placeholder="AQ.Ab8... or AIza..." class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono-tech text-white focus:outline-none focus:border-orange-500" />
+        </div>
+
+        <div>
+          <label for="cfg-tg-token" class="block text-xs font-medium text-slate-300 mb-1">Telegram Bot Token (@BotFather)</label>
+          <input id="cfg-tg-token" type="password" placeholder="123456789:AAE..." class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono-tech text-white focus:outline-none focus:border-orange-500" />
+        </div>
+
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label for="cfg-tg-chat" class="block text-xs font-medium text-slate-300 mb-1">Telegram Chat / Group ID</label>
+            <input id="cfg-tg-chat" type="text" placeholder="8626569627" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono-tech text-white focus:outline-none focus:border-orange-500" />
+          </div>
+          <div>
+            <label for="cfg-cooldown" class="block text-xs font-medium text-slate-300 mb-1">Alert Cooldown (sec)</label>
+            <input id="cfg-cooldown" type="number" min="5" max="120" value="15" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono-tech text-white focus:outline-none focus:border-orange-500" />
+          </div>
+        </div>
+
+        <div class="flex items-center justify-end gap-2 pt-2">
+          <button id="btn-test-tg" type="button" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 text-xs font-medium border border-slate-700 transition">Test Telegram</button>
+          <button type="submit" class="px-4 py-2 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-xs font-semibold transition">Save Keys</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Phone Install Guide Modal -->
+  <div id="modal-guide" class="fixed inset-0 z-40 hidden items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+    <div class="w-full max-w-md rounded-2xl bg-[#0f1626] border border-slate-700 shadow-2xl overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <i data-lucide="smartphone" class="w-4 h-4 text-sky-400"></i>
+          <h3 class="font-bold text-sm text-white">Install on Your Phone (0 Laptop Needed)</h3>
+        </div>
+        <button id="btn-close-guide" type="button" class="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div class="p-5 flex flex-col gap-3 text-xs text-slate-300 leading-relaxed">
+        <div class="flex gap-3">
+          <span class="w-6 h-6 rounded-full bg-orange-500/20 text-orange-400 font-mono-tech font-bold flex items-center justify-center shrink-0">1</span>
+          <p>Download this file and rename it to <code class="px-1.5 py-0.5 rounded bg-slate-800 text-orange-300">index.html</code>.</p>
+        </div>
+        <div class="flex gap-3">
+          <span class="w-6 h-6 rounded-full bg-orange-500/20 text-orange-400 font-mono-tech font-bold flex items-center justify-center shrink-0">2</span>
+          <p>Create a free repo on <strong class="text-white">github.com</strong> (e.g. <code class="px-1 py-0.5 rounded bg-slate-800">fireguard</code>), upload <code class="px-1 py-0.5 rounded bg-slate-800">index.html</code>, then go to <strong class="text-white">Settings → Pages → Branch: main → Save</strong> to get your free <code class="px-1 py-0.5 rounded bg-slate-800 text-sky-300">https://...github.io/fireguard/</code> link.</p>
+        </div>
+        <div class="flex gap-3">
+          <span class="w-6 h-6 rounded-full bg-orange-500/20 text-orange-400 font-mono-tech font-bold flex items-center justify-center shrink-0">3</span>
+          <p>Open that link in <strong class="text-white">Chrome on your Android phone</strong>, tap <strong class="text-white">⋮ → Add to Home screen</strong>, paste your keys inside <strong class="text-white">API Keys</strong>, and tap <strong class="text-white">Start Guard</strong>. Your laptop can stay completely off!</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const MODELS = ["gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-2.5-flash"];
+      const STORAGE_KEY = "fireguard_v2_cfg";
+
+      // App state
+      const state = {
+        running: false,
+        demoMode: false,
+        facingMode: "environment",
+        voiceEnabled: true,
+        ignoreStaticLamps: true,
+        sensitivity: 2, // 1=strict, 2=balanced, 3=high
+        stream: null,
+        rafId: null,
+        activeModel: null,
+        useThinkingOff: true,
+        aiChecking: false,
+        suspiciousStreak: 0,
+        lastCheckTime: 0,
+        fireConfirmedUntil: 0,
+        noFireUntil: 0,
+        lastVerdict: "",
+        lastAiMs: null,
+        lastBeepTime: 0,
+        ignoredSpots: [], // { nx, ny, expires }
+        stats: { confirmed: 0, blocked: 0, telegram: 0 },
+        events: [],
+        cfg: { geminiKey: "", tgToken: "", tgChat: "", cooldown: 15 },
+        fpsCount: 0,
+        fpsLast: performance.now(),
+        audioCtx: null,
+        demoTick: 0,
+        lastBox: null
+      };
+
+      // DOM refs
+      const video = document.getElementById("camera-video");
+      const hudCanvas = document.getElementById("hud-canvas");
+      const hudCtx = hudCanvas.getContext("2d");
+      const procCanvas = document.getElementById("proc-canvas");
+      const procCtx = procCanvas.getContext("2d", { willReadFrequently: true });
+      const viewportCard = document.getElementById("viewport-card");
+      const standbyOverlay = document.getElementById("standby-overlay");
+      const statusDot = document.getElementById("status-dot");
+      const statusText = document.getElementById("status-text");
+      const hudFps = document.getElementById("hud-fps");
+      const hudAiSpeed = document.getElementById("hud-ai-speed");
+      const hudClock = document.getElementById("hud-clock");
+      const verdictBanner = document.getElementById("verdict-banner");
+      const verdictBadge = document.getElementById("verdict-badge");
+      const verdictText = document.getElementById("verdict-text");
+      const verdictTime = document.getElementById("verdict-time");
+      const labelToggleGuard = document.getElementById("label-toggle-guard");
+      const btnToggleGuard = document.getElementById("btn-toggle-guard");
+      const labelCamMode = document.getElementById("label-cam-mode");
+      const labelAudio = document.getElementById("label-audio");
+      const sensInput = document.getElementById("input-sensitivity");
+      const sensLabel = document.getElementById("sens-label");
+      const ignoredCountEl = document.getElementById("ignored-count");
+      const btnToggleIgnore = document.getElementById("btn-toggle-ignore");
+      const knobIgnore = document.getElementById("knob-ignore");
+      const statConfirmed = document.getElementById("stat-confirmed");
+      const statBlocked = document.getElementById("stat-blocked");
+      const statTelegram = document.getElementById("stat-telegram");
+      const eventLog = document.getElementById("event-log");
+      const keysDot = document.getElementById("keys-dot");
+      const toastEl = document.getElementById("toast");
+
+      const modalSettings = document.getElementById("modal-settings");
+      const modalGuide = document.getElementById("modal-guide");
+      const cfgGemini = document.getElementById("cfg-gemini");
+      const cfgTgToken = document.getElementById("cfg-tg-token");
+      const cfgTgChat = document.getElementById("cfg-tg-chat");
+      const cfgCooldown = document.getElementById("cfg-cooldown");
+
+      if (window.lucide) window.lucide.createIcons();
+
+      // Safe localStorage load/save
+      function loadConfig() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            state.cfg = Object.assign(state.cfg, parsed);
+          }
+        } catch (_) {}
+        cfgGemini.value = state.cfg.geminiKey || "";
+        cfgTgToken.value = state.cfg.tgToken || "";
+        cfgTgChat.value = state.cfg.tgChat || "";
+        cfgCooldown.value = state.cfg.cooldown || 15;
+        updateKeysIndicator();
+      }
+
+      function saveConfig() {
+        state.cfg = {
+          geminiKey: cfgGemini.value.trim(),
+          tgToken: cfgTgToken.value.trim(),
+          tgChat: cfgTgChat.value.trim(),
+          cooldown: Math.max(5, Math.min(120, parseInt(cfgCooldown.value, 10) || 15))
+        };
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state.cfg));
+        } catch (_) {}
+        updateKeysIndicator();
+      }
+
+      function updateKeysIndicator() {
+        const hasGemini = Boolean(state.cfg.geminiKey);
+        const hasTg = Boolean(state.cfg.tgToken && state.cfg.tgChat);
+        keysDot.className = "w-2 h-2 rounded-full " + (hasGemini && hasTg ? "bg-emerald-400" : hasGemini ? "bg-sky-400" : "bg-amber-400");
+      }
+
+      // Toast helper
+      let toastTimer = null;
+      function showToast(msg) {
+        toastEl.textContent = msg;
+        toastEl.classList.remove("opacity-0", "pointer-events-none");
+        toastEl.classList.add("opacity-100");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          toastEl.classList.add("opacity-0", "pointer-events-none");
+          toastEl.classList.remove("opacity-100");
+        }, 2800);
+      }
+
+      // Clock
+      function updateClock() {
+        const d = new Date();
+        hudClock.textContent = d.toTimeString().slice(0, 8);
+      }
+      updateClock();
+      setInterval(updateClock, 1000);
+
+      // Web Audio siren + spoken alert
+      function ensureAudio() {
+        if (!state.audioCtx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) state.audioCtx = new AC();
+        }
+        if (state.audioCtx && state.audioCtx.state === "suspended") {
+          state.audioCtx.resume().catch(() => {});
+        }
+      }
+
+      function playSirenBeep() {
+        if (!state.voiceEnabled) return;
+        ensureAudio();
+        if (!state.audioCtx) return;
+        try {
+          const now = state.audioCtx.currentTime;
+          const osc = state.audioCtx.createOscillator();
+          const gain = state.audioCtx.createGain();
+          osc.type = "sawtooth";
+          osc.frequency.setValueAtTime(920, now);
+          osc.frequency.linearRampToValueAtTime(1450, now + 0.18);
+          osc.frequency.linearRampToValueAtTime(920, now + 0.36);
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(0.18, now + 0.03);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+          osc.connect(gain);
+          gain.connect(state.audioCtx.destination);
+          osc.start(now);
+          osc.stop(now + 0.4);
+        } catch (_) {}
+      }
+
+      function speakAlert(text) {
+        if (!state.voiceEnabled || !("speechSynthesis" in window)) return;
+        try {
+          window.speechSynthesis.cancel();
+          const u = new SpeechSynthesisUtterance(text);
+          u.rate = 1.08;
+          u.pitch = 1.0;
+          window.speechSynthesis.speak(u);
+        } catch (_) {}
+      }
+
+      // Add event to live log
+      function addLogEvent(type, title, detail, imgDataUrl) {
+        const timeStr = new Date().toTimeString().slice(0, 8);
+        state.events.unshift({ id: Date.now() + Math.random(), type, title, detail, timeStr, imgDataUrl });
+        if (state.events.length > 25) state.events.pop();
+        renderLog();
+      }
+
+      function renderLog() {
+        statConfirmed.textContent = String(state.stats.confirmed);
+        statBlocked.textContent = String(state.stats.blocked);
+        statTelegram.textContent = String(state.stats.telegram);
+
+        if (state.events.length === 0) {
+          eventLog.innerHTML = '<div class="text-xs text-slate-500 text-center py-8">No events yet. Start Guard or tap Demo Mode to test AI verification.</div>';
+          return;
+        }
+
+        eventLog.innerHTML = state.events.map((ev) => {
+          const colors = ev.type === "fire"
+            ? "border-red-500/40 bg-red-500/10 text-red-300"
+            : ev.type === "blocked"
+              ? "border-sky-500/30 bg-sky-500/10 text-sky-300"
+              : "border-slate-700/80 bg-slate-900/70 text-slate-300";
+          const imgHtml = ev.imgDataUrl
+            ? `<img src="${ev.imgDataUrl}" alt="Fire snapshot" class="mt-2 w-full h-24 object-cover rounded-lg border border-red-500/30" />`
+            : "";
+          return `
+            <div class="rounded-xl border p-2.5 ${colors}">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-bold">${ev.title}</span>
+                <span class="text-[10px] font-mono-tech opacity-75">${ev.timeStr}</span>
+              </div>
+              <p class="text-[11px] opacity-90 mt-0.5 break-words">${ev.detail}</p>
+              ${imgHtml}
+            </div>
+          `;
+        }).join("");
+      }
+
+      // Static lamp ignore list helpers
+      function pruneIgnored() {
+        const now = Date.now();
+        state.ignoredSpots = state.ignoredSpots.filter((s) => s.expires > now);
+        ignoredCountEl.textContent = `${state.ignoredSpots.length} lamp${state.ignoredSpots.length === 1 ? "" : "s"} ignored`;
+      }
+
+      function isSpotIgnored(nx, ny) {
+        if (!state.ignoreStaticLamps) return false;
+        pruneIgnored();
+        return state.ignoredSpots.some((s) => Math.hypot(s.nx - nx, s.ny - ny) < 0.12);
+      }
+
+      function rememberIgnoredSpot(nx, ny) {
+        if (!state.ignoreStaticLamps) return;
+        state.ignoredSpots.push({ nx, ny, expires: Date.now() + 90000 });
+        pruneIgnored();
+      }
+
+      // Send Telegram photo (uses CORS-safelisted multipart/form-data in no-cors mode)
+      async function sendTelegramPhoto(blob, caption) {
+        if (!state.cfg.tgToken || !state.cfg.tgChat) return false;
+        try {
+          const url = `https://api.telegram.org/bot${encodeURIComponent(state.cfg.tgToken)}/sendPhoto`;
+          const fd = new FormData();
+          fd.append("chat_id", state.cfg.tgChat);
+          fd.append("caption", caption);
+          fd.append("photo", blob, "fire_alert.jpg");
+          await fetch(url, { method: "POST", body: fd, mode: "no-cors" });
+          state.stats.telegram += 1;
+          renderLog();
+          return true;
+        } catch (err) {
+          addLogEvent("info", "Telegram skipped", "Check internet connection or bot token.");
+          return false;
+        }
+      }
+
+      // Capture snapshot as small JPEG base64 + blob
+      function captureSnapshot(width, height, quality) {
+        const tmp = document.createElement("canvas");
+        tmp.width = width;
+        tmp.height = height;
+        const ctx = tmp.getContext("2d");
+        if (state.demoMode) {
+          ctx.drawImage(hudCanvas, 0, 0, width, height);
+        } else {
+          ctx.drawImage(video, 0, 0, width, height);
+        }
+        const dataUrl = tmp.toDataURL("image/jpeg", quality);
+        const base64 = dataUrl.split(",")[1];
+        return { dataUrl, base64, canvas: tmp };
+      }
+
+      function dataUrlToBlob(dataUrl) {
+        const parts = dataUrl.split(",");
+        const bin = atob(parts[1]);
+        const arr = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+        return new Blob([arr], { type: "image/jpeg" });
+      }
+
+      // Stage 2: Gemini Vision verification
+      async function verifyWithGemini(spot) {
+        state.aiChecking = true;
+        const t0 = performance.now();
+        const snap = captureSnapshot(240, 180, 0.55);
+
+        // If no Gemini key yet, run clear local fallback notice
+        if (!state.cfg.geminiKey) {
+          await new Promise((r) => setTimeout(r, 600));
+          const ms = ((performance.now() - t0) / 1000).toFixed(1);
+          state.lastAiMs = ms;
+          hudAiSpeed.textContent = `AI ${ms}s`;
+          if (state.demoMode) {
+            handleFireConfirmed("YES - Simulated flame verified (Demo Mode)", snap.dataUrl);
+          } else {
+            state.noFireUntil = Date.now() + 4000;
+            showVerdict("info", "Add Gemini API Key in Settings for AI verification");
+            addLogEvent("info", "API Key Needed", "Tap 'API Keys' at the top right to enable Gemini Vision AI.");
+          }
+          state.lastCheckTime = Date.now();
+          state.aiChecking = false;
+          return;
+        }
+
+        try {
+          const genCfg = { maxOutputTokens: 25, temperature: 0 };
+          if (state.useThinkingOff) genCfg.thinkingConfig = { thinkingBudget: 0 };
+
+          const payload = {
+            contents: [{
+              parts: [
+                {
+                  text: "Is there a REAL fire, flame, or candle burning in this image (NOT a lamp, light bulb, flashlight, sunlight, or screen)? Reply ONLY with: YES - <3-6 word reason> or NO - <3-6 word reason>."
+                },
+                {
+                  inline_data: { mime_type: "image/jpeg", data: snap.base64 }
+                }
+              ]
+            }],
+            generationConfig: genCfg
+          };
+
+          const modelsToTry = state.activeModel ? [state.activeModel] : MODELS;
+          let answer = null;
+
+          for (const model of modelsToTry) {
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+            let res = await fetch(url, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "x-goog-api-key": state.cfg.geminiKey
+              },
+              body: JSON.stringify(payload)
+            });
+
+            if (res.status === 400 && state.useThinkingOff) {
+              state.useThinkingOff = false;
+              delete payload.generationConfig.thinkingConfig;
+              res = await fetch(url, {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  "x-goog-api-key": state.cfg.geminiKey
+                },
+                body: JSON.stringify(payload)
+              });
+            }
+
+            if (res.ok) {
+              state.activeModel = model;
+              const data = await res.json();
+              answer = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || null;
+              break;
+            } else if (res.status === 404) {
+              continue;
+            } else {
+              addLogEvent("info", `Gemini API (${res.status})`, "Check your Gemini API key in Settings.");
+              break;
+            }
+          }
+
+          const sec = ((performance.now() - t0) / 1000).toFixed(1);
+          state.lastAiMs = sec;
+          hudAiSpeed.textContent = `AI ${sec}s`;
+
+          if (answer) {
+            if (answer.toUpperCase().startsWith("YES")) {
+              const fullSnap = captureSnapshot(480, 360, 0.72);
+              handleFireConfirmed(answer, fullSnap.dataUrl);
+            } else {
+              state.stats.blocked += 1;
+              state.noFireUntil = Date.now() + 4000;
+              state.lastVerdict = answer;
+              rememberIgnoredSpot(spot.nx, spot.ny);
+              showVerdict("blocked", answer);
+              addLogEvent("blocked", "NO FIRE DETECTED (AI)", `${answer} (${sec}s) — ignored static spot.`);
+              state.lastCheckTime = Date.now();
+            }
+          } else {
+            state.lastCheckTime = Date.now();
+          }
+        } catch (err) {
+          addLogEvent("info", "Network Error", "Could not reach Gemini API. Check phone internet.");
+          state.lastCheckTime = Date.now();
+        } finally {
+          state.aiChecking = false;
+        }
+      }
+
+      function handleFireConfirmed(reason, imgDataUrl) {
+        state.stats.confirmed += 1;
+        state.fireConfirmedUntil = Date.now() + 6000;
+        state.noFireUntil = 0;
+        state.lastVerdict = reason;
+        state.lastCheckTime = Date.now() + (state.cfg.cooldown * 1000);
+        showVerdict("fire", reason);
+        playSirenBeep();
+        speakAlert("Warning! Fire confirmed!");
+        addLogEvent("fire", "AI CONFIRMED FIRE!", reason, imgDataUrl);
+
+        if (state.cfg.tgToken && state.cfg.tgChat) {
+          const ts = new Date().toTimeString().slice(0, 8);
+          sendTelegramPhoto(dataUrlToBlob(imgDataUrl), `AI CONFIRMED FIRE! (${ts})\n${reason}`);
+        }
+      }
+
+      function showVerdict(kind, text) {
+        verdictBanner.classList.remove("hidden", "border-red-500/70", "border-sky-500/60", "border-amber-500/60");
+        verdictBadge.className = "text-[10px] font-mono-tech font-bold uppercase px-2 py-0.5 rounded shrink-0";
+        if (kind === "fire") {
+          verdictBanner.classList.add("border-red-500/70");
+          verdictBadge.classList.add("bg-red-500", "text-white");
+          verdictBadge.textContent = "FIRE CONFIRMED";
+        } else if (kind === "blocked") {
+          verdictBanner.classList.add("border-sky-500/60");
+          verdictBadge.classList.add("bg-sky-500/20", "text-sky-300", "border", "border-sky-500/40");
+          verdictBadge.textContent = "NO FIRE";
+        } else {
+          verdictBanner.classList.add("border-amber-500/60");
+          verdictBadge.classList.add("bg-amber-500/20", "text-amber-300");
+          verdictBadge.textContent = "INFO";
+        }
+        verdictText.textContent = text;
+        verdictTime.textContent = new Date().toTimeString().slice(0, 8);
+      }
+
+      // Stage 1: Fast pixel hotspot detector (white-hot core + warm orange halo)
+      function detectSuspiciousHotspot() {
+        const w = 160;
+        const h = 120;
+        if (state.demoMode) {
+          procCtx.drawImage(hudCanvas, 0, 0, w, h);
+        } else {
+          if (video.readyState < 2) return null;
+          procCtx.drawImage(video, 0, 0, w, h);
+        }
+
+        const img = procCtx.getImageData(0, 0, w, h).data;
+        // Thresholds by sensitivity: 1=strict, 2=balanced, 3=high
+        const minWhite = state.sensitivity === 1 ? 245 : state.sensitivity === 2 ? 235 : 220;
+        const minWarmR = state.sensitivity === 1 ? 210 : state.sensitivity === 2 ? 185 : 160;
+        const minPixels = state.sensitivity === 1 ? 22 : state.sensitivity === 2 ? 12 : 6;
+
+        let coreCount = 0;
+        let warmCount = 0;
+        let minX = w, minY = h, maxX = 0, maxY = 0;
+
+        for (let y = 2; y < h - 2; y += 2) {
+          for (let x = 2; x < w - 2; x += 2) {
+            const idx = (y * w + x) * 4;
+            const r = img[idx], g = img[idx + 1], b = img[idx + 2];
+
+            // Warm orange/yellow flame halo
+            if (r >= minWarmR && g >= 75 && r > g + 20 && g > b + 20) {
+              warmCount++;
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+            }
+            // Bright white-hot flame core
+            if (r >= minWhite && g >= minWhite - 15 && b >= minWhite - 45) {
+              coreCount++;
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+            }
+          }
+        }
+
+        if (warmCount >= minPixels && (coreCount >= 4 || warmCount >= minPixels * 3)) {
+          const bw = Math.max(16, maxX - minX);
+          const bh = Math.max(16, maxY - minY);
+          return {
+            nx: (minX + bw / 2) / w,
+            ny: (minY + bh / 2) / h,
+            x: minX / w,
+            y: minY / h,
+            w: bw / w,
+            h: bh / h
+          };
+        }
+        return null;
+      }
+
+      // Draw corner-bracket security reticle
+      function drawReticle(ctx, cw, ch, box, color, label) {
+        const x = box.x * cw;
+        const y = box.y * ch;
+        const w = box.w * cw;
+        const h = box.h * ch;
+        const len = Math.max(12, Math.min(26, Math.min(w, h) * 0.3));
+
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        // Top-left
+        ctx.moveTo(x, y + len); ctx.lineTo(x, y); ctx.lineTo(x + len, y);
+        // Top-right
+        ctx.moveTo(x + w - len, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + len);
+        // Bottom-right
+        ctx.moveTo(x + w, y + h - len); ctx.lineTo(x + w, y + h); ctx.lineTo(x + w - len, y + h);
+        // Bottom-left
+        ctx.moveTo(x + len, y + h); ctx.lineTo(x, y + h); ctx.lineTo(x, y + h - len);
+        ctx.stroke();
+
+        ctx.font = "700 12px 'JetBrains Mono', monospace";
+        const tw = ctx.measureText(label).width + 12;
+        const ly = Math.max(54, y - 8);
+        ctx.fillStyle = "rgba(9, 13, 22, 0.85)";
+        ctx.fillRect(x, ly - 18, tw, 20);
+        ctx.fillStyle = color;
+        ctx.fillText(label, x + 6, ly - 4);
+      }
+
+      // Render animated synthetic flame in Demo Mode
+      function drawDemoScene(ctx, cw, ch) {
+        state.demoTick += 0.08;
+        ctx.fillStyle = "#0b101d";
+        ctx.fillRect(0, 0, cw, ch);
+
+        // Subtle grid
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.06)";
+        ctx.lineWidth = 1;
+        for (let gx = 0; gx < cw; gx += 36) {
+          ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, ch); ctx.stroke();
+        }
+        for (let gy = 0; gy < ch; gy += 36) {
+          ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(cw, gy); ctx.stroke();
+        }
+
+        // Desk silhouette
+        ctx.fillStyle = "#141c2e";
+        ctx.fillRect(0, ch * 0.72, cw, ch * 0.28);
+
+        // Candle body
+        const cx = cw * 0.5;
+        const baseY = ch * 0.72;
+        ctx.fillStyle = "#e2e8f0";
+        ctx.fillRect(cx - 14, baseY - 52, 28, 52);
+
+        // Flickering flame
+        const sway = Math.sin(state.demoTick * 2.1) * 5;
+        const stretch = Math.cos(state.demoTick * 3.3) * 6;
+        const fy = baseY - 78;
+
+        const grad = ctx.createRadialGradient(cx + sway * 0.4, fy, 4, cx, fy, 68 + stretch);
+        grad.addColorStop(0, "rgba(255, 255, 245, 1)");
+        grad.addColorStop(0.28, "rgba(255, 196, 40, 0.95)");
+        grad.addColorStop(0.55, "rgba(249, 115, 22, 0.55)");
+        grad.addColorStop(1, "rgba(249, 115, 22, 0)");
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(cx + sway * 0.3, fy, 68 + stretch, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Bright white flame core
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.ellipse(cx + sway * 0.4, fy + 6, 10, 22 + stretch * 0.4, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Main loop
+      function loop() {
+        if (!state.running) return;
+        const rect = viewportCard.getBoundingClientRect();
+        const cw = Math.max(320, Math.floor(rect.width));
+        const ch = Math.max(240, Math.floor(rect.height));
+        if (hudCanvas.width !== cw || hudCanvas.height !== ch) {
+          hudCanvas.width = cw;
+          hudCanvas.height = ch;
+        }
+
+        hudCtx.clearRect(0, 0, cw, ch);
+        if (state.demoMode) {
+          drawDemoScene(hudCtx, cw, ch);
+        }
+
+        // FPS counter
+        state.fpsCount++;
+        const nowPerf = performance.now();
+        if (nowPerf - state.fpsLast >= 1000) {
+          hudFps.textContent = `${state.fpsCount} FPS`;
+          state.fpsCount = 0;
+          state.fpsLast = nowPerf;
+        }
+
+        const now = Date.now();
+        const spot = detectSuspiciousHotspot();
+
+        if (spot && !isSpotIgnored(spot.nx, spot.ny)) {
+          state.suspiciousStreak += 1;
+          state.lastBox = spot;
+        } else {
+          state.suspiciousStreak = 0;
+          if (now > state.fireConfirmedUntil) state.lastBox = null;
+        }
+
+        // Trigger Stage-2 Gemini AI when suspicious for 5+ frames
+        if (
+          state.suspiciousStreak >= 5 &&
+          !state.aiChecking &&
+          now - state.lastCheckTime > 5000
+        ) {
+          verifyWithGemini(spot);
+        }
+
+        // Update HUD status + target reticle
+        if (now < state.fireConfirmedUntil) {
+          statusDot.className = "w-2.5 h-2.5 rounded-full bg-red-500 animate-ping";
+          statusText.textContent = "FIRE CONFIRMED!";
+          statusText.className = "text-xs font-mono-tech font-bold tracking-wide text-red-400";
+          viewportCard.classList.add("alarm-pulse", "border-red-500");
+          if (state.lastBox) drawReticle(hudCtx, cw, ch, state.lastBox, "#ef4444", "FIRE CONFIRMED");
+          if (now - state.lastBeepTime > 900) {
+            playSirenBeep();
+            state.lastBeepTime = now;
+          }
+        } else if (state.aiChecking) {
+          statusDot.className = "w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse";
+          statusText.textContent = "SUSPICIOUS · ASKING AI";
+          statusText.className = "text-xs font-mono-tech font-bold tracking-wide text-amber-300";
+          viewportCard.classList.remove("alarm-pulse", "border-red-500");
+          if (state.lastBox) drawReticle(hudCtx, cw, ch, state.lastBox, "#f59e0b", "AI VERIFYING...");
+        } else if (now < state.noFireUntil) {
+          statusDot.className = "w-2.5 h-2.5 rounded-full bg-sky-400";
+          statusText.textContent = "NO FIRE DETECTED";
+          statusText.className = "text-xs font-mono-tech font-bold tracking-wide text-sky-300";
+          viewportCard.classList.remove("alarm-pulse", "border-red-500");
+        } else {
+          statusDot.className = "w-2.5 h-2.5 rounded-full bg-emerald-400";
+          statusText.textContent = state.demoMode ? "DEMO ARMED" : "WATCHING";
+          statusText.className = "text-xs font-mono-tech font-bold tracking-wide text-emerald-300";
+          viewportCard.classList.remove("alarm-pulse", "border-red-500");
+          verdictBanner.classList.add("hidden");
+        }
+
+        state.rafId = requestAnimationFrame(loop);
+      }
+
+      async function startCamera(demo = false) {
+        stopGuard();
+        ensureAudio();
+        state.demoMode = demo;
+
+        if (!demo) {
+          if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            showToast("Camera requires HTTPS on phone — launching Demo Mode instead.");
+            startCamera(true);
+            return;
+          }
+          try {
+            state.stream = await navigator.mediaDevices.getUserMedia({
+              video: { facingMode: state.facingMode, width: { ideal: 640 }, height: { ideal: 480 } },
+              audio: false
+            });
+            video.srcObject = state.stream;
+            await video.play();
+            video.classList.remove("hidden");
+          } catch (err) {
+            showToast("Camera permission blocked — try Demo Mode or open via HTTPS.");
+            return;
+          }
+        } else {
+          video.classList.add("hidden");
+        }
+
+        state.running = true;
+        standbyOverlay.classList.add("hidden");
+        labelToggleGuard.textContent = "Stop Guard";
+        btnToggleGuard.classList.replace("bg-orange-600", "bg-red-600");
+        btnToggleGuard.classList.replace("hover:bg-orange-500", "hover:bg-red-500");
+        addLogEvent("info", demo ? "Demo Mode Armed" : "Camera Armed", demo ? "Running simulated candle flame test." : "Watching live camera for suspicious flames.");
+        loop();
+      }
+
+      function stopGuard() {
+        state.running = false;
+        if (state.rafId) cancelAnimationFrame(state.rafId);
+        if (state.stream) {
+          state.stream.getTracks().forEach((t) => t.stop());
+          state.stream = null;
+        }
+        video.srcObject = null;
+        video.classList.add("hidden");
+        standbyOverlay.classList.remove("hidden");
+        verdictBanner.classList.add("hidden");
+        viewportCard.classList.remove("alarm-pulse", "border-red-500");
+        statusDot.className = "w-2.5 h-2.5 rounded-full bg-slate-400";
+        statusText.textContent = "STANDBY";
+        statusText.className = "text-xs font-mono-tech font-bold tracking-wide text-slate-200";
+        hudFps.textContent = "0 FPS";
+        labelToggleGuard.textContent = "Start Guard";
+        btnToggleGuard.classList.replace("bg-red-600", "bg-orange-600");
+        btnToggleGuard.classList.replace("hover:bg-red-500", "hover:bg-orange-500");
+      }
+
+      // Event Listeners
+      document.getElementById("btn-start-center").addEventListener("click", () => startCamera(false));
+      document.getElementById("btn-demo-center").addEventListener("click", () => startCamera(true));
+
+      btnToggleGuard.addEventListener("click", () => {
+        if (state.running) stopGuard();
+        else startCamera(false);
+      });
+
+      document.getElementById("btn-flip-cam").addEventListener("click", () => {
+        state.facingMode = state.facingMode === "environment" ? "user" : "environment";
+        labelCamMode.textContent = state.facingMode === "environment" ? "Rear Cam" : "Front Cam";
+        if (state.running && !state.demoMode) startCamera(false);
+        else showToast(`Switched to ${labelCamMode.textContent}`);
+      });
+
+      document.getElementById("btn-toggle-audio").addEventListener("click", () => {
+        state.voiceEnabled = !state.voiceEnabled;
+        labelAudio.textContent = state.voiceEnabled ? "Voice ON" : "Muted";
+        showToast(state.voiceEnabled ? "Voice & siren alerts ON" : "Audio muted");
+      });
+
+      document.getElementById("btn-test-alarm").addEventListener("click", () => {
+        ensureAudio();
+        playSirenBeep();
+        speakAlert("Warning! FireGuard alarm test.");
+        showToast("Alarm siren & voice tested!");
+      });
+
+      sensInput.addEventListener("input", () => {
+        state.sensitivity = parseInt(sensInput.value, 10);
+        sensLabel.textContent = state.sensitivity === 1 ? "Strict" : state.sensitivity === 2 ? "Balanced" : "High";
+      });
+
+      btnToggleIgnore.addEventListener("click", () => {
+        state.ignoreStaticLamps = !state.ignoreStaticLamps;
+        btnToggleIgnore.setAttribute("aria-pressed", String(state.ignoreStaticLamps));
+        btnToggleIgnore.classList.toggle("bg-orange-500", state.ignoreStaticLamps);
+        btnToggleIgnore.classList.toggle("bg-slate-700", !state.ignoreStaticLamps);
+        knobIgnore.classList.toggle("translate-x-6", state.ignoreStaticLamps);
+        knobIgnore.classList.toggle("translate-x-1", !state.ignoreStaticLamps);
+      });
+
+      document.getElementById("btn-clear-ignored").addEventListener("click", () => {
+        state.ignoredSpots = [];
+        pruneIgnored();
+        showToast("Cleared ignored lamp memory");
+      });
+
+      document.getElementById("btn-clear-log").addEventListener("click", () => {
+        state.events = [];
+        renderLog();
+      });
+
+      // Modals
+      document.getElementById("btn-settings").addEventListener("click", () => {
+        modalSettings.classList.remove("hidden");
+        modalSettings.classList.add("flex");
+      });
+      document.getElementById("btn-close-settings").addEventListener("click", () => {
+        modalSettings.classList.add("hidden");
+        modalSettings.classList.remove("flex");
+      });
+      document.getElementById("form-settings").addEventListener("submit", (e) => {
+        e.preventDefault();
+        saveConfig();
+        modalSettings.classList.add("hidden");
+        modalSettings.classList.remove("flex");
+        showToast("Keys saved privately on this device!");
+      });
+
+      document.getElementById("btn-test-tg").addEventListener("click", async () => {
+        saveConfig();
+        if (!state.cfg.tgToken || !state.cfg.tgChat) {
+          showToast("Enter both Telegram Bot Token and Chat ID first.");
+          return;
+        }
+        try {
+          const url = `https://api.telegram.org/bot${encodeURIComponent(state.cfg.tgToken)}/sendMessage`;
+          const fd = new FormData();
+          fd.append("chat_id", state.cfg.tgChat);
+          fd.append("text", "FireGuard v2.0 connected! Phone alerts are ready.");
+          await fetch(url, { method: "POST", body: fd, mode: "no-cors" });
+          showToast("Test message sent — check Telegram!");
+        } catch (_) {
+          showToast("Could not reach Telegram.");
+        }
+      });
+
+      document.getElementById("btn-setup-guide").addEventListener("click", () => {
+        modalGuide.classList.remove("hidden");
+        modalGuide.classList.add("flex");
+      });
+      document.getElementById("btn-close-guide").addEventListener("click", () => {
+        modalGuide.classList.add("hidden");
+        modalGuide.classList.remove("flex");
+      });
+
+      // Close modals on backdrop click
+      [modalSettings, modalGuide].forEach((m) => {
+        m.addEventListener("click", (e) => {
+          if (e.target === m) {
+            m.classList.add("hidden");
+            m.classList.remove("flex");
+          }
+        });
+      });
+
+      loadConfig();
+      renderLog();
+    })();
+  </script>
+</body>
+</html>
